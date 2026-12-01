@@ -2,11 +2,13 @@ package com.robert.gallery.service;
 
 import com.stripe.exception.StripeException;
 import com.stripe.model.Event;
+import com.stripe.model.Refund;
 import com.stripe.model.StripeObject;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.net.Webhook;
 import com.stripe.param.checkout.SessionCreateParams;
+import com.stripe.param.RefundCreateParams;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
@@ -97,6 +99,27 @@ public class StripeCheckoutGateway implements StripePaymentGateway {
                 session.getAmountTotal(),
                 session.getCurrency()
         );
+    }
+
+    @Override
+    public StripeRefundResult refundCheckoutSession(String sessionId, String idempotencyKey) throws StripeException {
+        requireConfigured(secretKey, "STRIPE_SECRET_KEY");
+        Session session = Session.retrieve(sessionId, RequestOptions.builder().setApiKey(secretKey).build());
+        if (session.getPaymentIntent() == null || session.getPaymentIntent().isBlank()) {
+            throw new IllegalStateException("Paid Checkout session has no PaymentIntent");
+        }
+        Refund refund = Refund.create(
+                RefundCreateParams.builder().setPaymentIntent(session.getPaymentIntent()).build(),
+                RequestOptions.builder().setApiKey(secretKey).setIdempotencyKey(idempotencyKey).build()
+        );
+        return new StripeRefundResult(refund.getId(), refund.getStatus());
+    }
+
+    @Override
+    public StripeRefundResult retrieveRefund(String refundId) throws StripeException {
+        requireConfigured(secretKey, "STRIPE_SECRET_KEY");
+        Refund refund = Refund.retrieve(refundId, RequestOptions.builder().setApiKey(secretKey).build());
+        return new StripeRefundResult(refund.getId(), refund.getStatus());
     }
 
     @Override

@@ -1,0 +1,2 @@
+ALTER TABLE bids
+    ALTER COLUMN user_id DROP NOT NULL;

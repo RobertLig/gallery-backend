@@ -41,6 +41,10 @@ public class CheckoutOrder {
     @Column(name = "fulfillment_mode", nullable = false, length = 16)
     public FulfillmentMode fulfillmentMode = FulfillmentMode.PICKUP;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pickup_status", nullable = false, length = 32)
+    public PickupStatus pickupStatus = PickupStatus.AWAITING_PAYMENT;
+
     @Column(name = "auction_id")
     public UUID auctionId;
 
@@ -52,6 +56,12 @@ public class CheckoutOrder {
 
     @Column(name = "stripe_session_id", unique = true, length = 255)
     public String stripeSessionId;
+
+    @Column(name = "stripe_refund_id", unique = true, length = 255)
+    public String stripeRefundId;
+
+    @Column(name = "stripe_refund_request_key", length = 80)
+    public String stripeRefundRequestKey;
 
     @Column(name = "expires_at", nullable = false)
     public Instant expiresAt;

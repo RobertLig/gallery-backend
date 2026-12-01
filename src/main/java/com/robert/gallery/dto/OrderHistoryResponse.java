@@ -14,6 +14,7 @@ public record OrderHistoryResponse(
         long totalMinor,
         String currency,
         String fulfillmentMode,
+        String pickupStatus,
         Instant createdAt,
         Instant expiresAt,
         List<CheckoutOrderItemResponse> items
@@ -31,6 +32,7 @@ public record OrderHistoryResponse(
                 order.totalMinor,
                 order.currency,
                 order.fulfillmentMode.name(),
+                order.pickupStatus.name(),
                 order.createdAt,
                 order.expiresAt,
                 order.items.stream()

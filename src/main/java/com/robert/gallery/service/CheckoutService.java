@@ -44,6 +44,23 @@ public class CheckoutService {
         }
     }
 
+    @Scheduled(every = "5m", delayed = "2m")
+    void reconcilePendingRefunds() {
+        if (!stripe.isConfigured()) {
+            return;
+        }
+        for (PendingRefund pending : orders.pendingRefunds(100)) {
+            try {
+                StripeRefundResult refund = stripe.retrieveRefund(pending.stripeRefundId());
+                if (!orders.completeRefund(pending.orderId(), refund.id(), refund.status())) {
+                    LOG.errorf("Stripe refund failed for order %s", pending.orderId());
+                }
+            } catch (StripeException | RuntimeException exception) {
+                LOG.errorf(exception, "Could not reconcile Stripe refund for order %s", pending.orderId());
+            }
+        }
+    }
+
     public CheckoutResponse startCartCheckout(String userSubject) {
         return createCheckout(orders.createCartOrder(userSubject));
     }
@@ -64,6 +81,26 @@ public class CheckoutService {
             throw new DomainException(Response.Status.BAD_REQUEST, "error.payment.webhook.invalid");
         }
         orders.processWebhook(event);
+    }
+
+    public void refundOrder(UUID orderId) {
+        if (!stripe.isConfigured()) {
+            throw new DomainException(Response.Status.SERVICE_UNAVAILABLE, "error.payment.unconfigured");
+        }
+        RefundDraft refund = orders.prepareRefund(orderId);
+        StripeRefundResult result;
+        try {
+            result = stripe.refundCheckoutSession(
+                    refund.stripeSessionId(),
+                    refund.idempotencyKey()
+            );
+        } catch (StripeException | IllegalStateException exception) {
+            LOG.errorf(exception, "Could not create Stripe refund for order %s", refund.orderId());
+            throw new DomainException(Response.Status.SERVICE_UNAVAILABLE, "error.payment.unavailable");
+        }
+        if (!orders.completeRefund(refund.orderId(), result.id(), result.status())) {
+            throw new DomainException(Response.Status.CONFLICT, "error.checkout.refund.failed");
+        }
     }
 
     private CheckoutResponse createCheckout(CheckoutDraft draft) {

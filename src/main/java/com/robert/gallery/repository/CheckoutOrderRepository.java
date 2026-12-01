@@ -40,6 +40,10 @@ public class CheckoutOrderRepository implements PanacheRepositoryBase<CheckoutOr
                 .list();
     }
 
+    public java.util.List<CheckoutOrder> listAllByUser(UUID userId) {
+        return find("user.id = ?1 order by createdAt desc, id desc", userId).list();
+    }
+
     public long countByUser(UUID userId) {
         return count("user.id", userId);
     }
@@ -54,6 +58,13 @@ public class CheckoutOrderRepository implements PanacheRepositoryBase<CheckoutOr
     public java.util.List<CheckoutOrder> listAll(int page, int size) {
         return find("order by createdAt desc, id desc")
                 .page(page, size)
+                .list();
+    }
+
+    public java.util.List<CheckoutOrder> listPendingRefunds(int limit) {
+        return find("status = ?1 and stripeRefundId is not null order by createdAt asc",
+                CheckoutOrderStatus.REFUND_PENDING)
+                .page(0, limit)
                 .list();
     }
 }

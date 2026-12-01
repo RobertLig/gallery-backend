@@ -9,6 +9,7 @@ public record CheckoutOrderResponse(
         long totalMinor,
         String currency,
         String fulfillmentMode,
+        String pickupStatus,
         Instant expiresAt
 ) {
 }

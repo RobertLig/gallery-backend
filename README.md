@@ -166,6 +166,8 @@ Add your production frontend URL to Google OAuth console:
 ### Users
 - `GET /api/v1/users/me` - Get current user profile
 - `PATCH /api/v1/users/me` - Update user profile (phone)
+- `DELETE /api/v1/users/me` - Delete the authenticated user's account
+- `GET /api/v1/users/me/export` - Download a JSON export of the authenticated user's profile, orders, bids, and cart
 - `GET /api/v1/contact` - Get admin contact info (authenticated only)
 
 ### Paintings
@@ -195,6 +197,15 @@ Add your production frontend URL to Google OAuth console:
 - `GET /api/v1/checkout/orders/{id}` - Get order details (authenticated owner)
 - `GET /api/v1/checkout/orders/{id}/collection-details` - Get collection address (paid orders)
 - `GET /api/v1/admin/orders` - List all orders (admin only)
+- `GET /api/v1/admin/audit` - List admin action audit entries (admin only)
+- `POST /api/v1/admin/orders/{id}/pickup/ready` - Mark a paid order ready for collection (admin only)
+- `POST /api/v1/admin/orders/{id}/pickup/collected` - Mark a ready order collected (admin only)
+- `POST /api/v1/admin/orders/{id}/refund` - Request a full refund for a paid, not-yet-collected order (admin only)
+
+### Operational endpoints
+
+- `GET /q/health/live` and `GET /q/health/ready` - Quarkus liveness and readiness probes; readiness checks PostgreSQL connectivity.
+- `GET /q/openapi` and `/q/swagger-ui` - OpenAPI document and interactive API documentation.
 
 ### Payments
 - `POST /api/v1/payments/stripe/webhook` - Stripe webhook handler
@@ -231,6 +242,8 @@ src/test/java/     Integration and unit tests
 - `POST /api/v1/auth/google` — exchange a Google ID token for a short-lived access JWT and an HttpOnly refresh cookie.
 - `POST /api/v1/auth/refresh` and `POST /api/v1/auth/logout` — rotate or revoke the refresh session.
 - `GET/PATCH /api/v1/users/me` — read the authenticated user's profile or update their optional phone number.
+- `DELETE /api/v1/users/me` — delete the authenticated user's account; deletion is blocked for the administrator, accounts with auction commitments, or accounts with pending payments.
+- `GET /api/v1/users/me/export` — download a private JSON export of the signed-in user's profile, order history, bids, and cart. The response is marked `Cache-Control: no-store`.
 - `GET /api/v1/contact` — authenticated users can get the configured gallery phone number and collection-only policy.
 - `GET /api/v1/cart`, `POST /api/v1/cart/items`, and `DELETE /api/v1/cart/items/{paintingId}` — authenticated shopping-cart operations.
 - `POST /api/v1/checkout/cart` — create a Stripe Checkout session for available cart items.
@@ -238,6 +251,13 @@ src/test/java/     Integration and unit tests
 - `GET /api/v1/checkout/orders/{id}` — authenticated owner checks payment status.
 - `GET /api/v1/checkout/orders` — authenticated buyer's paginated order history.
 - `GET /api/v1/admin/orders` — admin-only paginated order list with buyer contact details.
+- `POST /api/v1/admin/orders/{id}/pickup/ready` and `/api/v1/admin/orders/{id}/pickup/collected` — admin-only pickup lifecycle updates for paid orders; buyers see `pickupStatus` in their order responses and history.
+- `POST /api/v1/admin/orders/{id}/refund` — requests a full Stripe refund only before collection. Orders move to `REFUND_PENDING` until Stripe confirms success, then `REFUNDED`; a scheduled reconciler checks pending refunds. The request is idempotent and contains no client-supplied amount.
+- `GET /api/v1/admin/audit` — paginated admin-only audit history of painting, photo, auction, pickup, and refund actions. Entries avoid recording order values or buyer contact details; actor references are anonymized if the admin account is removed.
+
+Health probes are available at `/q/health/live` and `/q/health/ready`. The readiness response includes a PostgreSQL connectivity check. OpenAPI is available at `/q/openapi` and Swagger UI at `/q/swagger-ui`. Production console logs use JSON format.
+
+Sign-in, bidding, and checkout requests have PostgreSQL-backed fixed-window limits shared across app instances: defaults are 10 Google login attempts per 10 minutes, 30 bids per minute, and 5 checkout attempts per minute per source IP and endpoint group. Override them with `AUTH_RATE_LIMIT_REQUESTS`, `AUTH_RATE_LIMIT_WINDOW_SECONDS`, `BID_RATE_LIMIT_REQUESTS`, `BID_RATE_LIMIT_WINDOW_SECONDS`, `CHECKOUT_RATE_LIMIT_REQUESTS`, and `CHECKOUT_RATE_LIMIT_WINDOW_SECONDS`. Production uses forwarded client addresses; ensure the app is reachable only through Render's trusted proxy, which must overwrite/append forwarded address headers, or the effective client key may be incorrect.
 - `GET /api/v1/checkout/orders/{id}/collection-details` — paid order owner or admin retrieves the collection address.
 - `GET /api/v1/checkout/orders/pending` and `POST /api/v1/checkout/orders/{id}/session` — list pending orders and safely retry session creation.
 - `POST /api/v1/payments/stripe/webhook` — Stripe-signed payment and expiration events.
@@ -263,6 +283,8 @@ The shopping cart is persistent per authenticated user, contains unique painting
 Checkout uses Stripe-hosted payment pages, with PLN amounts sent from server-side price snapshots. Configure `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in `.env` and production secrets; never expose them to the frontend. Set the Stripe webhook endpoint to `/api/v1/payments/stripe/webhook` and subscribe to `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, and `checkout.session.async_payment_failed`. The Checkout Session offers card, BLIK, and Przelewy24 when enabled for the Stripe account. Cart checkout sessions last 31 minutes (Stripe requires at least 30 minutes); auction winners must complete payment within 24 hours after auction end. Paintings are reserved until Stripe confirms payment or session expiry, then become sold or available. When an asynchronous payment method reports that payment is pending, inventory remains reserved for up to 48 hours while Stripe completes or fails processing. A scheduled reconciler queries Stripe for expired sessions if webhooks are delayed. Return URLs point to `/checkout/success` (or the auction's corresponding success path); the frontend must check order status through the authenticated API and must not treat a redirect as proof of payment.
 
 All orders are marked `fulfillmentMode: "PICKUP"`; shipping is not offered. Set `ADMIN_EMAIL` to your Google account and add your phone number to your own profile. Authenticated buyers can retrieve it from `GET /api/v1/contact` to arrange collection. Anonymous visitors cannot access the private contact number. Set `COLLECTION_ADDRESS` as a private environment variable. The address is returned only to an order owner after payment confirmation or to an admin; it is never included in public painting or checkout responses.
+
+Users can delete their own account with `DELETE /api/v1/users/me`. The operation is rejected for the administrator, while the user has a pending payment, or while one of their bids is in an active auction or its 24-hour winner payment period. Deletion removes refresh sessions and cart entries, while preserving historical checkout records and bids without their user association. User avatars currently reference Google profile URLs; the backend does not store user-uploaded files.
 
 Stripe charges transaction fees for completed payments; test mode is free. Production checkout requires a verified Stripe account and enabled payment methods. Stripe payouts can be settled to an eligible PKO Bank Polski account.
 

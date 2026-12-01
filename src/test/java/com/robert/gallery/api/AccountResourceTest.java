@@ -133,6 +133,52 @@ class AccountResourceTest {
     }
 
     @Test
+    void userCanDeleteTheirAccount() {
+        String accessToken = given()
+                .contentType("application/json")
+                .body("{\"credential\":\"valid-google-credential\"}")
+                .when().post("/api/v1/auth/google")
+                .then()
+                .statusCode(200)
+                .extract().path("accessToken");
+
+        given()
+                .auth().oauth2(accessToken)
+                .when().delete("/api/v1/users/me")
+                .then()
+                .statusCode(204);
+
+        given()
+                .auth().oauth2(accessToken)
+                .when().get("/api/v1/users/me")
+                .then()
+                .statusCode(401);
+    }
+
+    @Test
+    void userCanDownloadTheirAccountData() {
+        String accessToken = given()
+                .contentType("application/json")
+                .body("{\"credential\":\"valid-google-credential\"}")
+                .when().post("/api/v1/auth/google")
+                .then()
+                .statusCode(200)
+                .extract().path("accessToken");
+
+        given()
+                .auth().oauth2(accessToken)
+                .when().get("/api/v1/users/me/export")
+                .then()
+                .statusCode(200)
+                .header("Cache-Control", equalTo("no-store"))
+                .header("Content-Disposition", org.hamcrest.Matchers.startsWith("attachment;"))
+                .body("profile.email", equalTo(email))
+                .body("orders", notNullValue())
+                .body("bids", notNullValue())
+                .body("cart", notNullValue());
+    }
+
+    @Test
     void googleCredentialIsRequiredAndLocalized() {
         given()
                 .contentType("application/json")

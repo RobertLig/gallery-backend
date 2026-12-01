@@ -204,6 +204,16 @@ class CartResourceTest {
     }
 
     private String token(UUID subject, String role) {
+        if ("ADMIN".equals(role) && users.findByIdOptional(subject).isEmpty()) {
+            User admin = new User();
+            admin.id = subject;
+            admin.googleSubject = subject.toString();
+            admin.email = subject + "@example.test";
+            admin.displayName = "Cart test admin";
+            admin.role = UserRole.ADMIN;
+            admin.locale = UserLocale.EN;
+            QuarkusTransaction.requiringNew().run(() -> users.persist(admin));
+        }
         return Jwt.issuer("gallery-app")
                 .subject(subject.toString())
                 .groups(role)

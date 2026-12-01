@@ -7,8 +7,10 @@ import com.robert.gallery.dto.PhotoOrderRequest;
 import com.robert.gallery.dto.PhotoUploadRequest;
 import com.robert.gallery.dto.PhotoUploadResponse;
 import com.robert.gallery.service.PaintingService;
+import com.robert.gallery.service.AdminAuditService;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
+import org.eclipse.microprofile.jwt.JsonWebToken;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.Consumes;
@@ -34,6 +36,12 @@ public class AdminPaintingResource {
 
     @Inject
     PaintingService paintingService;
+
+    @Inject
+    AdminAuditService audit;
+
+    @Inject
+    JsonWebToken principal;
 
     @GET
     public PageResponse<PaintingResponse> list(
@@ -63,6 +71,7 @@ public class AdminPaintingResource {
     @POST
     public Response create(@NotNull(message = "{error.request.required}") @Valid PaintingRequest request) {
         PaintingResponse created = paintingService.create(request);
+        audit.record(principal.getSubject(), "PAINTING_CREATED", "PAINTING", created.id());
         return Response.created(URI.create("/api/v1/admin/paintings/" + created.id()))
                 .entity(created)
                 .build();
@@ -74,13 +83,16 @@ public class AdminPaintingResource {
             @PathParam("id") UUID id,
             @NotNull(message = "{error.request.required}") @Valid PaintingRequest request
     ) {
-        return paintingService.update(id, request);
+        PaintingResponse updated = paintingService.update(id, request);
+        audit.record(principal.getSubject(), "PAINTING_UPDATED", "PAINTING", id);
+        return updated;
     }
 
     @DELETE
     @Path("/{id}")
     public void delete(@PathParam("id") UUID id) {
         paintingService.delete(id);
+        audit.record(principal.getSubject(), "PAINTING_DELETED", "PAINTING", id);
     }
 
     @POST
@@ -89,13 +101,17 @@ public class AdminPaintingResource {
             @PathParam("id") UUID id,
             @NotNull(message = "{error.request.required}") @Valid PhotoUploadRequest request
     ) {
-        return paintingService.presignPhoto(id, request);
+        PhotoUploadResponse response = paintingService.presignPhoto(id, request);
+        audit.record(principal.getSubject(), "PHOTO_UPLOAD_STARTED", "PAINTING", id);
+        return response;
     }
 
     @POST
     @Path("/{id}/photos/{photoId}/complete")
     public PaintingResponse completePhoto(@PathParam("id") UUID id, @PathParam("photoId") UUID photoId) {
-        return paintingService.completePhoto(id, photoId);
+        PaintingResponse response = paintingService.completePhoto(id, photoId);
+        audit.record(principal.getSubject(), "PHOTO_UPLOAD_COMPLETED", "PAINTING", id);
+        return response;
     }
 
     @PUT
@@ -104,12 +120,16 @@ public class AdminPaintingResource {
             @PathParam("id") UUID id,
             @NotNull(message = "{error.request.required}") @Valid PhotoOrderRequest request
     ) {
-        return paintingService.reorderPhotos(id, request);
+        PaintingResponse response = paintingService.reorderPhotos(id, request);
+        audit.record(principal.getSubject(), "PHOTOS_REORDERED", "PAINTING", id);
+        return response;
     }
 
     @DELETE
     @Path("/{id}/photos/{photoId}")
     public PaintingResponse deletePhoto(@PathParam("id") UUID id, @PathParam("photoId") UUID photoId) {
-        return paintingService.deletePhoto(id, photoId);
+        PaintingResponse response = paintingService.deletePhoto(id, photoId);
+        audit.record(principal.getSubject(), "PHOTO_DELETED", "PAINTING", id);
+        return response;
     }
 }

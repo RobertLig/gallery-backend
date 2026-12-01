@@ -37,4 +37,8 @@ public class BidRepository implements PanacheRepositoryBase<Bid, UUID> {
                 .page(0, limit)
                 .list();
     }
+
+    public List<Bid> listByBidder(UUID userId) {
+        return find("bidder.id = ?1 order by placedAt desc, id desc", userId).list();
+    }
 }

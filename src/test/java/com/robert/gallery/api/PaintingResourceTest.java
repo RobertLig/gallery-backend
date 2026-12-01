@@ -1,8 +1,13 @@
 package com.robert.gallery.api;
 
+import com.robert.gallery.domain.User;
+import com.robert.gallery.domain.UserLocale;
+import com.robert.gallery.domain.UserRole;
+import com.robert.gallery.repository.UserRepository;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.smallrye.jwt.build.Jwt;
 import com.robert.gallery.storage.PaintingStorage;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +25,9 @@ import static org.hamcrest.Matchers.notNullValue;
 @QuarkusTest
 @QuarkusTestResource(TestJwtKeyResource.class)
 class PaintingResourceTest {
+
+    @jakarta.inject.Inject
+    UserRepository users;
 
     @BeforeEach
     void stubStorage() {
@@ -244,8 +252,19 @@ class PaintingResourceTest {
     }
 
     private String token(String role) {
+        UUID subject = UUID.randomUUID();
+        if ("ADMIN".equals(role)) {
+            User admin = new User();
+            admin.id = subject;
+            admin.googleSubject = subject.toString();
+            admin.email = subject + "@example.test";
+            admin.displayName = "Test admin";
+            admin.role = UserRole.ADMIN;
+            admin.locale = UserLocale.EN;
+            QuarkusTransaction.requiringNew().run(() -> users.persist(admin));
+        }
         return Jwt.issuer("gallery-app")
-                .subject(UUID.randomUUID().toString())
+                .subject(subject.toString())
                 .groups(role)
                 .expiresAt(Instant.now().plusSeconds(600))
                 .sign();

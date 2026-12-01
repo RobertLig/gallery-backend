@@ -5,7 +5,18 @@ import com.robert.gallery.auth.GoogleIdentity;
 import com.robert.gallery.domain.User;
 import com.robert.gallery.domain.UserLocale;
 import com.robert.gallery.domain.UserRole;
+import com.robert.gallery.domain.Bid;
+import com.robert.gallery.domain.CartItem;
+import com.robert.gallery.domain.CheckoutOrder;
+import com.robert.gallery.dto.BidHistoryExport;
+import com.robert.gallery.dto.CartExportItem;
+import com.robert.gallery.dto.OrderHistoryResponse;
+import com.robert.gallery.dto.UserDataExport;
+import com.robert.gallery.dto.UserResponse;
 import com.robert.gallery.repository.UserRepository;
+import com.robert.gallery.repository.BidRepository;
+import com.robert.gallery.repository.CheckoutOrderRepository;
+import com.robert.gallery.repository.CartItemRepository;
 import com.robert.gallery.i18n.MessageService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -16,12 +27,22 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.time.Instant;
 
 @ApplicationScoped
 public class AccountService {
 
     @Inject
     UserRepository users;
+
+    @Inject
+    BidRepository bids;
+
+    @Inject
+    CheckoutOrderRepository checkoutOrders;
+
+    @Inject
+    CartItemRepository cartItems;
 
     @Inject
     TokenService tokens;
@@ -78,6 +99,48 @@ public class AccountService {
         User user = requireUser(subject);
         user.phone = phone;
         return user;
+    }
+
+    @Transactional
+    public void deleteAccount(String subject) {
+        User user = requireUser(subject);
+        if (user.role == UserRole.ADMIN) {
+            throw new DomainException(Response.Status.FORBIDDEN, "error.user.account.admin-delete");
+        }
+        if (bids.hasBidWithinUserCommitmentWindow(user.id, Instant.now())) {
+            throw new DomainException(Response.Status.CONFLICT, "error.user.account.auction-commitment");
+        }
+        if (checkoutOrders.hasPendingByUser(user.id)) {
+            throw new DomainException(Response.Status.CONFLICT, "error.user.account.pending-payment");
+        }
+        users.deleteById(user.id);
+    }
+
+    @Transactional
+    public UserDataExport exportAccount(String subject) {
+        User user = requireUser(subject);
+        return new UserDataExport(
+                Instant.now(),
+                UserResponse.from(user),
+                checkoutOrders.listAllByUser(user.id).stream()
+                        .map(OrderHistoryResponse::from)
+                        .toList(),
+                bids.listByBidder(user.id).stream()
+                        .map(bid -> new BidHistoryExport(
+                                bid.auction.id,
+                                bid.auction.painting.title,
+                                bid.amountMinor,
+                                bid.placedAt
+                        ))
+                        .toList(),
+                cartItems.listByUser(user.id).stream()
+                        .map(item -> new CartExportItem(
+                                item.painting.id,
+                                item.painting.title,
+                                item.addedAt
+                        ))
+                        .toList()
+        );
     }
 
     private boolean isAdmin(String email) {

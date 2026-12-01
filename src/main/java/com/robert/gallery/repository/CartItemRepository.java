@@ -15,6 +15,7 @@ public class CartItemRepository implements PanacheRepositoryBase<CartItem, UUID>
         return find("user.id = ?1 order by addedAt desc, id asc", userId).list();
     }
 
+
     public Optional<CartItem> findByUserAndPainting(UUID userId, UUID paintingId) {
         return find("user.id = ?1 and painting.id = ?2", userId, paintingId).firstResultOptional();
     }

@@ -141,9 +141,23 @@ class CheckoutResourceTest {
                 .then()
                 .statusCode(200)
                 .body("status", equalTo("PENDING_PAYMENT"))
+                .body("pickupStatus", equalTo("AWAITING_PAYMENT"))
                 .body("totalMinor", equalTo(125000))
                 .body("currency", equalTo("PLN"))
                 .body("fulfillmentMode", equalTo("PICKUP"));
+
+        UUID pickupAdminId = createAdminUser();
+        given()
+                .auth().oauth2(token(pickupAdminId, "ADMIN"))
+                .when().post("/api/v1/admin/orders/" + orderId + "/pickup/ready")
+                .then()
+                .statusCode(409);
+
+        given()
+                .auth().oauth2(token(pickupAdminId, "ADMIN"))
+                .when().post("/api/v1/admin/orders/" + orderId + "/refund")
+                .then()
+                .statusCode(409);
 
         given()
                 .auth().oauth2(token(userId))
@@ -220,7 +234,75 @@ class CheckoutResourceTest {
                 .when().get("/api/v1/checkout/orders/" + orderId)
                 .then()
                 .statusCode(200)
-                .body("status", equalTo("PAID"));
+                .body("status", equalTo("PAID"))
+                .body("pickupStatus", equalTo("AWAITING_COLLECTION"));
+
+        given()
+                .auth().oauth2(token(pickupAdminId, "ADMIN"))
+                .when().post("/api/v1/admin/orders/" + orderId + "/pickup/collected")
+                .then()
+                .statusCode(409);
+
+        given()
+                .auth().oauth2(token(userId))
+                .when().post("/api/v1/admin/orders/" + orderId + "/pickup/ready")
+                .then()
+                .statusCode(403);
+
+        given()
+                .auth().oauth2(token(pickupAdminId, "ADMIN"))
+                .when().post("/api/v1/admin/orders/" + orderId + "/pickup/ready")
+                .then()
+                .statusCode(204);
+
+        given()
+                .auth().oauth2(token(userId))
+                .when().get("/api/v1/checkout/orders/" + orderId)
+                .then()
+                .statusCode(200)
+                .body("pickupStatus", equalTo("READY_FOR_COLLECTION"));
+
+        given()
+                .auth().oauth2(token(pickupAdminId, "ADMIN"))
+                .when().post("/api/v1/admin/orders/" + orderId + "/pickup/collected")
+                .then()
+                .statusCode(204);
+
+        given()
+                .auth().oauth2(token(userId))
+                .when().get("/api/v1/checkout/orders")
+                .then()
+                .statusCode(200)
+                .body("items[0].pickupStatus", equalTo("COLLECTED"));
+
+        given()
+                .auth().oauth2(token(pickupAdminId, "ADMIN"))
+                .when().get("/api/v1/admin/orders")
+                .then()
+                .statusCode(200)
+                .body("items.find { it.order.id == '" + orderId + "' }.order.pickupStatus",
+                        equalTo("COLLECTED"));
+
+        given()
+                .auth().oauth2(token(userId))
+                .when().get("/api/v1/admin/audit")
+                .then()
+                .statusCode(403);
+
+        given()
+                .auth().oauth2(token(pickupAdminId, "ADMIN"))
+                .queryParam("size", 100)
+                .when().get("/api/v1/admin/audit")
+                .then()
+                .statusCode(200)
+                .body("items.find { it.resourceId == '" + orderId + "' }.action",
+                        equalTo("PICKUP_COLLECTED"));
+
+        given()
+                .auth().oauth2(token(pickupAdminId, "ADMIN"))
+                .when().post("/api/v1/admin/orders/" + orderId + "/pickup/ready")
+                .then()
+                .statusCode(409);
 
         given()
                 .auth().oauth2(token(userId))
@@ -412,6 +494,74 @@ class CheckoutResourceTest {
                 .body("status", equalTo("SOLD"));
     }
 
+    @Test
+    void adminCanRequestAnIdempotentRefundOnlyBeforeCollection() {
+        UUID userId = createUser();
+        UUID adminId = createAdminUser();
+        UUID paintingId = createPainting();
+        addToCart(userId, paintingId);
+        String orderId = given()
+                .auth().oauth2(token(userId))
+                .when().post("/api/v1/checkout/cart")
+                .then()
+                .statusCode(200)
+                .extract().path("orderId");
+
+        stripe.event = new StripeWebhookEvent(
+                "evt_test_refund_paid",
+                "checkout.session.completed",
+                UUID.fromString(orderId),
+                stripe.sessionId,
+                "paid",
+                125000L,
+                "pln"
+        );
+        given()
+                .header("Stripe-Signature", "valid-test-signature")
+                .contentType("application/json")
+                .body("{}")
+                .when().post("/api/v1/payments/stripe/webhook")
+                .then()
+                .statusCode(204);
+
+        given()
+                .auth().oauth2(token(userId))
+                .when().post("/api/v1/admin/orders/" + orderId + "/refund")
+                .then()
+                .statusCode(403);
+
+        stripe.refundResult = new com.robert.gallery.service.StripeRefundResult("re_test_pending", "pending");
+        given()
+                .auth().oauth2(token(adminId, "ADMIN"))
+                .when().post("/api/v1/admin/orders/" + orderId + "/refund")
+                .then()
+                .statusCode(204);
+        String firstRequestKey = stripe.refundIdempotencyKey;
+
+        given()
+                .auth().oauth2(token(userId))
+                .when().get("/api/v1/checkout/orders/" + orderId)
+                .then()
+                .statusCode(200)
+                .body("status", equalTo("REFUND_PENDING"));
+
+        stripe.refundResult = new com.robert.gallery.service.StripeRefundResult("re_test_pending", "succeeded");
+        given()
+                .auth().oauth2(token(adminId, "ADMIN"))
+                .when().post("/api/v1/admin/orders/" + orderId + "/refund")
+                .then()
+                .statusCode(204);
+        org.junit.jupiter.api.Assertions.assertEquals(firstRequestKey, stripe.refundIdempotencyKey);
+
+        given()
+                .auth().oauth2(token(userId))
+                .when().get("/api/v1/checkout/orders/" + orderId)
+                .then()
+                .statusCode(200)
+                .body("status", equalTo("REFUNDED"))
+                .body("pickupStatus", equalTo("REFUNDED"));
+    }
+
     private UUID createUser() {
         UUID id = UUID.randomUUID();
         User user = new User();
@@ -499,6 +649,9 @@ class CheckoutResourceTest {
         StripeWebhookEvent event;
         String sessionId;
         boolean invalidSignature;
+        com.robert.gallery.service.StripeRefundResult refundResult =
+                new com.robert.gallery.service.StripeRefundResult("re_test_default", "succeeded");
+        String refundIdempotencyKey;
 
         @Override
         public boolean isConfigured() {
@@ -527,6 +680,20 @@ class CheckoutResourceTest {
                 throw new IllegalArgumentException("Invalid test signature");
             }
             return event;
+        }
+
+        @Override
+        public com.robert.gallery.service.StripeRefundResult refundCheckoutSession(
+                String sessionId,
+                String idempotencyKey
+        ) {
+            this.refundIdempotencyKey = idempotencyKey;
+            return refundResult;
+        }
+
+        @Override
+        public com.robert.gallery.service.StripeRefundResult retrieveRefund(String refundId) {
+            return refundResult;
         }
     }
 }

@@ -17,4 +17,23 @@ class HealthResourceTest {
                 .statusCode(200)
                 .body("status", is("ok"));
     }
+
+    @Test
+    void readinessIncludesDatabaseCheck() {
+        given()
+                .when().get("/q/health/ready")
+                .then()
+                .statusCode(200)
+                .body("status", is("UP"))
+                .body("checks.find { it.name == 'Database connections health check' }.status", is("UP"));
+    }
+
+    @Test
+    void openApiDocumentIsAvailable() {
+        given()
+                .when().get("/q/openapi")
+                .then()
+                .statusCode(200)
+                .body(org.hamcrest.Matchers.containsString("/api/v1/paintings"));
+    }
 }

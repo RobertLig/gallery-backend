@@ -19,10 +19,11 @@ public class DomainExceptionMapper implements ExceptionMapper<DomainException> {
 
     @Override
     public Response toResponse(DomainException exception) {
-        ApiError error = ApiError.of(
-                exception.getMessageKey(),
-                messages.get(exception.getMessageKey(), headers)
-        );
+        String message = messages.get(exception.getMessageKey(), headers);
+        if (exception.getDetail() != null) {
+            message = message + " (" + exception.getDetail() + ")";
+        }
+        ApiError error = ApiError.of(exception.getMessageKey(), message);
         return Response.status(exception.getStatus()).entity(error).build();
     }
 }

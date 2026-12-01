@@ -1,6 +1,7 @@
 package com.robert.gallery.api;
 
 import com.robert.gallery.api.error.DomainException;
+import com.robert.gallery.auth.GoogleIdentity;
 import com.robert.gallery.auth.GoogleTokenVerifier;
 import com.robert.gallery.domain.User;
 import com.robert.gallery.dto.GoogleLoginRequest;
@@ -25,7 +26,6 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import jakarta.annotation.security.PermitAll;
 
 @Path("/api/v1/auth")
-@Consumes(MediaType.APPLICATION_JSON)
 @Produces(MediaType.APPLICATION_JSON)
 @PermitAll
 public class AuthResource {
@@ -52,11 +52,13 @@ public class AuthResource {
 
     @POST
     @Path("/google")
+    @Consumes(MediaType.APPLICATION_JSON)
     public Response googleLogin(
             @NotNull(message = "{error.request.required}") @Valid GoogleLoginRequest request,
             @Context HttpHeaders headers
     ) {
-        User user = accounts.signInWithGoogle(googleTokenVerifier.verify(request.credential()), headers);
+        GoogleIdentity identity = googleTokenVerifier.verify(request.credential());
+        User user = accounts.signInWithGoogle(identity, headers);
         return tokenResponse(user, tokens.createRefreshToken(user), Response.Status.OK);
     }
 

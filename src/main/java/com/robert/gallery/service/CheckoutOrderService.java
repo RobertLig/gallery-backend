@@ -11,6 +11,7 @@ import com.robert.gallery.domain.CheckoutOrderType;
 import com.robert.gallery.domain.CheckoutReservation;
 import com.robert.gallery.domain.Painting;
 import com.robert.gallery.domain.PaintingStatus;
+import com.robert.gallery.domain.PickupStatus;
 import com.robert.gallery.domain.User;
 import com.robert.gallery.dto.CheckoutOrderResponse;
 import com.robert.gallery.dto.AdminOrderResponse;
@@ -190,6 +191,7 @@ public class CheckoutOrderService {
                 order.totalMinor,
                 order.currency,
                 order.fulfillmentMode.name(),
+                order.pickupStatus.name(),
                 order.expiresAt
         );
     }
@@ -204,6 +206,7 @@ public class CheckoutOrderService {
                         order.totalMinor,
                         order.currency,
                         order.fulfillmentMode.name(),
+                        order.pickupStatus.name(),
                         order.expiresAt
                 ))
                 .toList();
@@ -234,6 +237,95 @@ public class CheckoutOrderService {
                 .toList();
         long total = orders.count();
         return new PageResponse<>(pageItems, page, size, total, (int) Math.ceil((double) total / size));
+    }
+
+    @Transactional
+    public void markReadyForCollection(UUID orderId) {
+        CheckoutOrder order = requireOrderForUpdate(orderId);
+        requirePaidPickupOrder(order);
+        if (order.pickupStatus == PickupStatus.COLLECTED) {
+            throw new DomainException(Response.Status.CONFLICT, "error.checkout.pickup.transition.invalid");
+        }
+        order.pickupStatus = PickupStatus.READY_FOR_COLLECTION;
+    }
+
+    @Transactional
+    public void markCollected(UUID orderId) {
+        CheckoutOrder order = requireOrderForUpdate(orderId);
+        requirePaidPickupOrder(order);
+        if (order.pickupStatus == PickupStatus.AWAITING_COLLECTION) {
+            throw new DomainException(Response.Status.CONFLICT, "error.checkout.pickup.not-ready");
+        }
+        order.pickupStatus = PickupStatus.COLLECTED;
+    }
+
+    @Transactional
+    public RefundDraft prepareRefund(UUID orderId) {
+        CheckoutOrder order = requireOrderForUpdate(orderId);
+        if (order.status == CheckoutOrderStatus.REFUND_PENDING) {
+            if (order.stripeSessionId == null) {
+                throw new IllegalStateException("Refund-pending order has no Stripe Checkout session");
+            }
+            return new RefundDraft(order.id, order.stripeSessionId, order.stripeRefundRequestKey);
+        }
+        if (order.status != CheckoutOrderStatus.PAID) {
+            throw new DomainException(Response.Status.CONFLICT, "error.checkout.refund.not-paid");
+        }
+        if (order.pickupStatus == PickupStatus.COLLECTED) {
+            throw new DomainException(Response.Status.CONFLICT, "error.checkout.refund.collected");
+        }
+        if (order.stripeSessionId == null) {
+            throw new IllegalStateException("Paid order has no Stripe Checkout session");
+        }
+        order.status = CheckoutOrderStatus.REFUND_PENDING;
+        order.stripeRefundRequestKey = UUID.randomUUID().toString();
+        return new RefundDraft(order.id, order.stripeSessionId, order.stripeRefundRequestKey);
+    }
+
+    @Transactional
+    public boolean completeRefund(UUID orderId, String stripeRefundId, String stripeStatus) {
+        CheckoutOrder order = requireOrderForUpdate(orderId);
+        if (order.status == CheckoutOrderStatus.REFUNDED) {
+            return true;
+        }
+        if (order.status != CheckoutOrderStatus.REFUND_PENDING) {
+            throw new IllegalStateException("Order is not awaiting a Stripe refund");
+        }
+        if (order.stripeRefundId != null && !order.stripeRefundId.equals(stripeRefundId)) {
+            throw new IllegalStateException("Stripe returned a different refund for an idempotent order refund");
+        }
+        if ("failed".equals(stripeStatus) || "canceled".equals(stripeStatus)) {
+            order.status = CheckoutOrderStatus.PAID;
+            order.stripeRefundId = null;
+            order.stripeRefundRequestKey = null;
+            return false;
+        }
+        if (!"succeeded".equals(stripeStatus) && !"pending".equals(stripeStatus)) {
+            throw new DomainException(Response.Status.CONFLICT, "error.checkout.refund.failed");
+        }
+        order.stripeRefundId = stripeRefundId;
+        if ("succeeded".equals(stripeStatus)) {
+            order.status = CheckoutOrderStatus.REFUNDED;
+            order.pickupStatus = PickupStatus.REFUNDED;
+            order.stripeRefundRequestKey = null;
+        }
+        return true;
+    }
+
+    @Transactional
+    public List<PendingRefund> pendingRefunds(int limit) {
+        return orders.listPendingRefunds(limit).stream()
+                .map(order -> new PendingRefund(order.id, order.stripeRefundId))
+                .toList();
+    }
+
+    private void requirePaidPickupOrder(CheckoutOrder order) {
+        if (order.fulfillmentMode != com.robert.gallery.domain.FulfillmentMode.PICKUP) {
+            throw new DomainException(Response.Status.CONFLICT, "error.checkout.pickup.transition.invalid");
+        }
+        if (order.status != CheckoutOrderStatus.PAID) {
+            throw new DomainException(Response.Status.CONFLICT, "error.checkout.pickup.not-paid");
+        }
     }
 
     @Transactional
@@ -330,7 +422,9 @@ public class CheckoutOrderService {
             }
             return;
         }
-        if (order.status == CheckoutOrderStatus.PAID) {
+        if (order.status == CheckoutOrderStatus.PAID
+                || order.status == CheckoutOrderStatus.REFUND_PENDING
+                || order.status == CheckoutOrderStatus.REFUNDED) {
             return;
         }
         if (!isAwaitingPayment(order.status)
@@ -356,6 +450,7 @@ public class CheckoutOrderService {
             }
         }
         order.status = CheckoutOrderStatus.PAID;
+        order.pickupStatus = PickupStatus.AWAITING_COLLECTION;
         reservations.deleteByOrder(order.id);
     }
 
