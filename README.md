@@ -31,6 +31,8 @@ The dev profile uses Quarkus Dev Services for:
 - PostgreSQL (automatically started in Docker)
 - Localstack (S3-compatible storage for testing)
 
+Dev mode applies the Flyway migrations at startup and validates the Hibernate schema. This also creates the database-backed API rate-limit table used by Google sign-in.
+
 ### Local Environment Variables
 
 Create a `.env` file in the project root (gitignored):
@@ -43,8 +45,8 @@ GOOGLE_CLIENT_ID=995827113545-eljgj7lpk0jannjvieacsgc932r1kh9h.apps.googleuserco
 ADMIN_EMAIL=your-admin-email@gmail.com
 
 # CORS
-CORS_ORIGINS=http://localhost:5173
-FRONTEND_BASE_URL=http://localhost:5173
+CORS_ORIGINS=http://localhost:3000
+FRONTEND_BASE_URL=http://localhost:3000
 
 # Database (Dev Services uses defaults, these are for custom setup)
 QUARKUS_DATASOURCE_JDBC_URL=jdbc:postgresql://localhost:5432/gallery
@@ -295,6 +297,8 @@ mkdir -p target
 openssl genpkey -algorithm RSA -out target/jwt-private.pem -pkeyopt rsa_keygen_bits:2048
 openssl pkey -in target/jwt-private.pem -pubout -out target/jwt-public.pem
 ```
+
+The dev profile signs and verifies access JWTs with this key pair. Keep these local keys out of Git; use separate production secret files in Render.
 
 ## Planned backend layout
 
