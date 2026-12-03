@@ -104,9 +104,6 @@ public class AccountService {
     @Transactional
     public void deleteAccount(String subject) {
         User user = requireUser(subject);
-        if (user.role == UserRole.ADMIN) {
-            throw new DomainException(Response.Status.FORBIDDEN, "error.user.account.admin-delete");
-        }
         if (bids.hasBidWithinUserCommitmentWindow(user.id, Instant.now())) {
             throw new DomainException(Response.Status.CONFLICT, "error.user.account.auction-commitment");
         }

@@ -26,11 +26,12 @@ class AccountResourceTest {
     @Inject
     JWTParser jwtParser;
 
+    private String subject;
     private String email;
 
     @BeforeEach
     void mockGoogleTokenVerifier() {
-        String subject = UUID.randomUUID().toString();
+        subject = UUID.randomUUID().toString();
         email = subject + "@example.test";
         GoogleIdTokenVerifierService verifier = new GoogleIdTokenVerifierService() {
             @Override
@@ -128,6 +129,41 @@ class AccountResourceTest {
     void profileRequiresAuthentication() {
         given()
                 .when().get("/api/v1/users/me")
+                .then()
+                .statusCode(401);
+    }
+
+    @Test
+    void adminCanDeleteTheirAccountAndRefreshSession() {
+        email = "contact@example.test";
+        var login = given()
+                .contentType("application/json")
+                .body("{\"credential\":\"valid-google-credential\"}")
+                .when().post("/api/v1/auth/google")
+                .then()
+                .statusCode(200)
+                .body("user.role", equalTo("ADMIN"))
+                .extract();
+
+        String accessToken = login.path("accessToken");
+        String refreshToken = login.cookie("gallery_refresh");
+
+        given()
+                .auth().oauth2(accessToken)
+                .when().delete("/api/v1/users/me")
+                .then()
+                .statusCode(204);
+
+        given()
+                .auth().oauth2(accessToken)
+                .when().get("/api/v1/users/me")
+                .then()
+                .statusCode(401);
+
+        given()
+                .contentType("application/json")
+                .cookie("gallery_refresh", refreshToken)
+                .when().post("/api/v1/auth/refresh")
                 .then()
                 .statusCode(401);
     }

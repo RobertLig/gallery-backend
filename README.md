@@ -244,7 +244,7 @@ src/test/java/     Integration and unit tests
 - `POST /api/v1/auth/google` — exchange a Google ID token for a short-lived access JWT and an HttpOnly refresh cookie.
 - `POST /api/v1/auth/refresh` and `POST /api/v1/auth/logout` — rotate or revoke the refresh session.
 - `GET/PATCH /api/v1/users/me` — read the authenticated user's profile or update their optional phone number.
-- `DELETE /api/v1/users/me` — delete the authenticated user's account; deletion is blocked for the administrator, accounts with auction commitments, or accounts with pending payments.
+- `DELETE /api/v1/users/me` — delete the authenticated user's account; deletion is blocked for accounts with auction commitments or pending payments.
 - `GET /api/v1/users/me/export` — download a private JSON export of the signed-in user's profile, order history, bids, and cart. The response is marked `Cache-Control: no-store`.
 - `GET /api/v1/contact` — authenticated users can get the configured gallery phone number and collection-only policy.
 - `GET /api/v1/cart`, `POST /api/v1/cart/items`, and `DELETE /api/v1/cart/items/{paintingId}` — authenticated shopping-cart operations.
@@ -286,7 +286,7 @@ Checkout uses Stripe-hosted payment pages, with PLN amounts sent from server-sid
 
 All orders are marked `fulfillmentMode: "PICKUP"`; shipping is not offered. Set `ADMIN_EMAIL` to your Google account and add your phone number to your own profile. Authenticated buyers can retrieve it from `GET /api/v1/contact` to arrange collection. Anonymous visitors cannot access the private contact number. Set `COLLECTION_ADDRESS` as a private environment variable. The address is returned only to an order owner after payment confirmation or to an admin; it is never included in public painting or checkout responses.
 
-Users can delete their own account with `DELETE /api/v1/users/me`. The operation is rejected for the administrator, while the user has a pending payment, or while one of their bids is in an active auction or its 24-hour winner payment period. Deletion removes refresh sessions and cart entries, while preserving historical checkout records and bids without their user association. User avatars currently reference Google profile URLs; the backend does not store user-uploaded files.
+Users, including the gallery administrator, can delete their own account with `DELETE /api/v1/users/me`. The operation is rejected while the user has a pending payment or one of their bids is in an active auction or its 24-hour winner payment period. Deletion removes refresh sessions and cart entries, while preserving historical checkout records and bids without their user association. User avatars currently reference Google profile URLs; the backend does not store user-uploaded files.
 
 Stripe charges transaction fees for completed payments; test mode is free. Production checkout requires a verified Stripe account and enabled payment methods. Stripe payouts can be settled to an eligible PKO Bank Polski account.
 
