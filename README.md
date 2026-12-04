@@ -158,6 +158,8 @@ Add your production frontend URL to Google OAuth console:
 2. Configure CORS policy to allow your frontend origin
 3. Allow `GET` and `PUT` requests with `Content-Type` header
 
+In local development, Quarkus Dev Services creates the `gallery-local` bucket. At startup, the backend configures its CORS rules from `CORS_ORIGINS` (default `http://localhost:3000`) so browser photo uploads work without manually configuring LocalStack.
+
 ## API Endpoints
 
 ### Authentication
