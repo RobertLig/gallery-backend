@@ -22,6 +22,12 @@ public record PaintingRequest(
         @NotBlank(message = "{error.painting.medium.required}")
         @Size(max = 120, message = "{error.painting.medium.size}")
         String medium,
+        @Size(max = 200, message = "{error.painting.title.size}")
+        String titlePl,
+        @Size(max = 10000, message = "{error.painting.description.size}")
+        String descriptionPl,
+        @Size(max = 120, message = "{error.painting.medium.size}")
+        String mediumPl,
         @NotNull(message = "{error.painting.width.required}")
         @DecimalMin(value = "0.01", message = "{error.painting.dimension.invalid}")
         @DecimalMax(value = "99999.99", message = "{error.painting.dimension.invalid}")

@@ -106,11 +106,12 @@ public class PaintingService {
             parameters.put("draft", PaintingStatus.DRAFT);
         }
         if (search != null && !search.isBlank()) {
-            query.append(" and (lower(title) like :search or lower(description) like :search or lower(medium) like :search)");
+            query.append(" and (lower(title) like :search or lower(description) like :search or lower(medium) like :search"
+                    + " or lower(titlePl) like :search or lower(descriptionPl) like :search or lower(mediumPl) like :search)");
             parameters.put("search", "%" + search.trim().toLowerCase(Locale.ROOT) + "%");
         }
         if (medium != null && !medium.isBlank()) {
-            query.append(" and lower(medium) like :medium");
+            query.append(" and (lower(medium) like :medium or lower(mediumPl) like :medium)");
             parameters.put("medium", "%" + medium.trim().toLowerCase(Locale.ROOT) + "%");
         }
         appendRange(query, parameters, "priceMinor", "minPrice", minPrice, ">=");
@@ -333,11 +334,18 @@ public class PaintingService {
         painting.title = request.title().trim();
         painting.description = request.description().trim();
         painting.medium = request.medium().trim();
+        painting.titlePl = blankToNull(request.titlePl());
+        painting.descriptionPl = blankToNull(request.descriptionPl());
+        painting.mediumPl = blankToNull(request.mediumPl());
         painting.widthCm = request.widthCm();
         painting.heightCm = request.heightCm();
         painting.artworkYear = request.artworkYear();
         painting.priceMinor = request.priceMinor();
         painting.status = request.status();
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private void appendRange(

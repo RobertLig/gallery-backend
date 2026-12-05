@@ -127,6 +127,34 @@ class PaintingResourceTest {
     }
 
     @Test
+    void catalogPersistsPolishTextAndSearchesPolishFields() {
+        String title = "Bilingual " + UUID.randomUUID();
+        String paintingId = createPainting(token("ADMIN"), title, "AVAILABLE");
+
+        given()
+                .when().get("/api/v1/paintings/" + paintingId)
+                .then()
+                .statusCode(200)
+                .body("title", equalTo(title))
+                .body("titlePl", equalTo("Polski " + title))
+                .body("mediumPl", equalTo("Olej " + title));
+
+        given()
+                .queryParam("q", "Polski " + title)
+                .when().get("/api/v1/paintings")
+                .then()
+                .statusCode(200)
+                .body("items.size()", equalTo(1));
+
+        given()
+                .queryParam("medium", "olej")
+                .when().get("/api/v1/paintings")
+                .then()
+                .statusCode(200)
+                .body("items.size()", greaterThan(0));
+    }
+
+    @Test
     void adminCanEditDeleteAndPresignLimitedImages() {
         String admin = token("ADMIN");
         String paintingId = createPainting(admin, "Editable " + UUID.randomUUID(), "DRAFT");
@@ -242,13 +270,16 @@ class PaintingResourceTest {
                   "title": "%s",
                   "description": "Original painting description",
                   "medium": "Oil on canvas",
+                  "titlePl": "Polski %s",
+                  "descriptionPl": "Opis obrazu",
+                  "mediumPl": "Olej %s",
                   "widthCm": 50.00,
                   "heightCm": 70.00,
                   "artworkYear": 2024,
                   "priceMinor": 125000,
                   "status": "%s"
                 }
-                """.formatted(title, status);
+                """.formatted(title, title, title, status);
     }
 
     private String token(String role) {

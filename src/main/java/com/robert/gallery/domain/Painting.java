@@ -35,6 +35,15 @@ public class Painting {
     @Column(nullable = false, length = 120)
     public String medium;
 
+    @Column(name = "title_pl", length = 200)
+    public String titlePl;
+
+    @Column(name = "description_pl", length = 10000)
+    public String descriptionPl;
+
+    @Column(name = "medium_pl", length = 120)
+    public String mediumPl;
+
     @Column(name = "width_cm", nullable = false, precision = 7, scale = 2)
     public BigDecimal widthCm;
 

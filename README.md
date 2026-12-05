@@ -160,6 +160,8 @@ Add your production frontend URL to Google OAuth console:
 
 In local development, Quarkus Dev Services creates the `gallery-local` bucket. At startup, the backend configures its CORS rules from `CORS_ORIGINS` (default `http://localhost:3000`) so browser photo uploads work without manually configuring LocalStack.
 
+Painting text is stored in English and Polish. The admin Studio can request an editable translation for title, description, and medium through MyMemory; translations are optional and the English text remains the fallback when Polish is empty. Set `MYMEMORY_API_URL` only when using an alternate compatible translation endpoint.
+
 ## API Endpoints
 
 ### Authentication
